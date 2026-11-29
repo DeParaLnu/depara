@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXPO_CHUNK, isExpoPushToken, sendExpoPush, type PushMessage } from '../../src/lib/push/expo';
+import { EXPO_CHUNK, isExpoPushToken, sendExpoPush, toExpoMessage, type PushMessage } from '../../src/lib/push/expo';
 import { substitutionMessage } from '../../src/lib/push/substitutionMessage';
 
 const tok = (i: number | string) => `ExponentPushToken[token-${i}-abcdefgh]`;
@@ -59,6 +59,20 @@ describe('sendExpoPush', () => {
     }) as typeof fetch;
     await sendExpoPush([msg(tok(1))], { url: 'http://x', accessToken: 'secret', fetchImpl });
     expect(auth).toBe('Bearer secret');
+  });
+});
+
+describe('toExpoMessage', () => {
+  it('звичайний пуш зі звуком і високим пріоритетом', () => {
+    expect(toExpoMessage({ to: tok(1), title: 't', body: 'b', data: { a: 1 } })).toEqual({
+      to: tok(1), title: 't', body: 'b', data: { a: 1 }, sound: 'default', priority: 'high',
+    });
+  });
+
+  it('тихий пуш без title, body і звуку, з contentAvailable для iOS і пріоритетом normal', () => {
+    expect(toExpoMessage({ to: tok(1), silent: true, data: { type: 'substitution-cancelled', substitutionId: 's1' } })).toEqual({
+      to: tok(1), data: { type: 'substitution-cancelled', substitutionId: 's1' }, contentAvailable: true, priority: 'normal',
+    });
   });
 });
 
