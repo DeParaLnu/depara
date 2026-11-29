@@ -1,9 +1,10 @@
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config';
 import { prisma } from '../db';
 import { audit } from '../lib/audit';
 import { csvToLessons } from '../lib/csv';
+import { clearFailures, generateTemporaryPassword, hashPassword, normalizeEmail } from '../lib/passwordAuth';
 import { ImportError, importSchedule, validateImport } from '../lib/scheduleImport';
 import { isSubgroup, isUuid } from '../lib/validation';
 import { requireRole } from '../plugins/roles';
@@ -27,7 +28,68 @@ export async function adminRoutes(app: FastifyInstance) {
       take: 20,
       orderBy: { createdAt: 'desc' },
     });
-    return users.map((u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role, groupId: u.groupId }));
+    return users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      role: u.role,
+      groupId: u.groupId,
+      hasPassword: u.passwordHash !== null,
+      mustChangePassword: u.mustChangePassword,
+    }));
+  });
+
+  // F1, запасний вхід паролем. Самореєстрації немає: користувача з паролем створює адмін. Тимчасовий пароль генерує
+  // сервер і віддає лише в цій відповіді (у базі тільки хеш, у логах нічого); при першому вході його треба змінити.
+  app.post('/admin/users', { preHandler: requireRole('ADMIN') }, async (req, reply) => {
+    const { email: rawEmail, fullName } = (req.body ?? {}) as { email?: unknown; fullName?: unknown };
+    if (typeof rawEmail !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(rawEmail.trim()) || rawEmail.length > 254) {
+      return reply.code(400).send({ error: 'INVALID_EMAIL' });
+    }
+    const email = normalizeEmail(rawEmail);
+    // Той самий домен, що й для входу через Microsoft
+    if (!email.endsWith(`@${config.allowedEmailDomain}`)) return reply.code(400).send({ error: 'NON_LNU_EMAIL' });
+    if (fullName != null && (typeof fullName !== 'string' || fullName.trim().length === 0 || fullName.length > 200)) {
+      return reply.code(400).send({ error: 'INVALID_FULL_NAME' });
+    }
+    if (await prisma.user.findUnique({ where: { email } })) return reply.code(409).send({ error: 'USER_EXISTS' });
+
+    const temporaryPassword = generateTemporaryPassword();
+    let user;
+    try {
+      user = await prisma.user.create({
+        data: {
+          email,
+          fullName: (fullName as string | undefined)?.trim() || email.split('@')[0],
+          passwordHash: await hashPassword(temporaryPassword),
+          mustChangePassword: true,
+        },
+      });
+    } catch (e) {
+      // паралельний запит створив того самого користувача
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return reply.code(409).send({ error: 'USER_EXISTS' });
+      throw e;
+    }
+    audit(req, 'admin.user.create', { target: user.id, role: user.role });
+    return reply.code(201).send({ id: user.id, email: user.email, role: user.role, mustChangePassword: true, temporaryPassword });
+  });
+
+  // Новий тимчасовий пароль (забув пароль, або користувачу з Microsoft-входом потрібен запасний). Старий пароль перестає
+  // діяти одразу, блокування після невдалих спроб знімається.
+  app.post('/admin/users/:id/password', { preHandler: requireRole('ADMIN') }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!isUuid(id)) return reply.code(400).send({ error: 'INVALID_ID' });
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target) return reply.code(404).send({ error: 'USER_NOT_FOUND' });
+
+    const temporaryPassword = generateTemporaryPassword();
+    await prisma.user.update({
+      where: { id },
+      data: { passwordHash: await hashPassword(temporaryPassword), mustChangePassword: true },
+    });
+    await clearFailures(target.email);
+    audit(req, 'admin.user.password.reset', { target: id });
+    return { id, mustChangePassword: true, temporaryPassword };
   });
 
   app.patch('/admin/users/:id/role', { preHandler: requireRole('ADMIN') }, async (req, reply) => {

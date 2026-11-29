@@ -94,3 +94,34 @@ describe('мок: заміни (F6)', () => {
     expect((await call('/me/push-token', { method: 'DELETE', body: token })).status).toBe(204);
   });
 });
+
+describe('мок: вхід паролем (F1)', () => {
+  const post = (path: string, body: unknown) => call(path, { method: 'POST', body: JSON.stringify(body) });
+  const device = { deviceId: 'mock-device' };
+
+  it('тимчасовий пароль веде на зміну, після зміни сесія; звичайний пароль входить одразу', async () => {
+    const first = await post('/auth/password', { email: 'a@lnu.edu.ua', password: 'mock-temporary', ...device });
+    expect(first).toEqual({ status: 200, body: { passwordChangeRequired: true, changeToken: 'mock-change' } });
+    expect((await post('/auth/password/change', { changeToken: 'mock-change', newPassword: 'short', ...device })).body).toEqual({
+      error: 'PASSWORD_TOO_SHORT',
+    });
+    expect((await post('/auth/password/change', { changeToken: 'mock-change', newPassword: 'mock-temporary', ...device })).body).toEqual({
+      error: 'PASSWORD_UNCHANGED',
+    });
+    const done = await post('/auth/password/change', { changeToken: 'mock-change', newPassword: 'новий-пароль-1', ...device });
+    expect(done.body).toMatchObject({ accessToken: 'mock-access', needsOnboarding: true });
+    expect((await post('/auth/password', { email: 'a@lnu.edu.ua', password: 'будь-який-пароль', ...device })).status).toBe(200);
+  });
+
+  it('помилки: неправильні дані, чужий домен, блокування, поганий токен зміни', async () => {
+    expect((await post('/auth/password', { email: 'a@lnu.edu.ua', password: 'wrong-password', ...device })).body).toEqual({
+      error: 'INVALID_CREDENTIALS',
+    });
+    expect((await post('/auth/password', { email: 'a@gmail.com', password: 'будь-який-пароль', ...device })).status).toBe(401);
+    expect(await post('/auth/password', { email: 'a@lnu.edu.ua', password: 'locked-account', ...device })).toEqual({
+      status: 423,
+      body: { error: 'ACCOUNT_LOCKED', retryAfterSeconds: 840 },
+    });
+    expect((await post('/auth/password/change', { changeToken: 'nope', newPassword: 'новий-пароль-1', ...device })).status).toBe(401);
+  });
+});

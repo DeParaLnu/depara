@@ -8,6 +8,7 @@ export interface RateLimitOptions {
   perMinute?: number;
   authPerMinute?: number;
   substitutionsPerMinute?: number;
+  passwordPerMinute?: number;
   /** Префікс ключів у Redis: тести беруть унікальний, щоб лічильники різних прогонів не змішувались */
   nameSpace?: string;
 }
@@ -29,6 +30,16 @@ export const authRateLimit = (max: number) => ({
   max,
   timeWindow: '1 minute',
   groupId: 'auth',
+  keyGenerator: (req: FastifyRequest) => `ip:${req.ip}`,
+});
+
+// Вхід паролем (і зміна тимчасового пароля, кожен маршрут свій лічильник): окремий, нижчий ліміт на IP, бо кожна спроба
+// це підбір пароля. Ліміт на акаунт (з будь-яких IP) і
+// блокування після серії невдач рахуються в lib/passwordAuth.ts: тут тіла запиту (пошти) ще немає.
+export const passwordRateLimit = (max: number) => ({
+  max,
+  timeWindow: '1 minute',
+  groupId: 'auth-password',
   keyGenerator: (req: FastifyRequest) => `ip:${req.ip}`,
 });
 

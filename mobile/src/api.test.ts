@@ -231,3 +231,37 @@ describe('тиждень з ETag (F3)', () => {
     await expect(api.week('tok', '2026-11-02', { ...week, etag: '"v1"' } as never)).rejects.toBeInstanceOf(ApiError);
   });
 });
+
+describe('вхід паролем (F1)', () => {
+  it('шле пошту, пароль і пристрій без токена; повертає сесію або вимогу змінити пароль', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { passwordChangeRequired: true, changeToken: 'ct' }));
+    await expect(api.loginWithPassword('a@lnu.edu.ua', 'secret-pass-1', 'device-1')).resolves.toEqual({
+      passwordChangeRequired: true,
+      changeToken: 'ct',
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api.test/auth/password');
+    expect(JSON.parse(String(init.body))).toEqual({ email: 'a@lnu.edu.ua', password: 'secret-pass-1', deviceId: 'device-1' });
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce(json(200, { accessToken: 'a', refreshToken: 'r', needsOnboarding: false }));
+    await api.changeTemporaryPassword('ct', 'new-secret-pass', 'device-1');
+    expect(JSON.parse(String((fetchMock.mock.calls[1] as [string, RequestInit])[1].body))).toEqual({
+      changeToken: 'ct',
+      newPassword: 'new-secret-pass',
+      deviceId: 'device-1',
+    });
+  });
+
+  it('блокування: ApiError з кодом і часом до наступної спроби, без авто-refresh', async () => {
+    fetchMock.mockResolvedValueOnce(json(423, { error: 'ACCOUNT_LOCKED', retryAfterSeconds: 840 }));
+    const error = (await api.loginWithPassword('a@lnu.edu.ua', 'x', 'd').catch((e) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect([error.code, error.status, error.retryAfterSeconds]).toEqual(['ACCOUNT_LOCKED', 423, 840]);
+
+    fetchMock.mockResolvedValueOnce(json(401, { error: 'INVALID_CREDENTIALS' }));
+    const wrong = (await api.loginWithPassword('a@lnu.edu.ua', 'x', 'd').catch((e) => e)) as ApiError;
+    expect([wrong.code, wrong.retryAfterSeconds]).toEqual(['INVALID_CREDENTIALS', undefined]);
+    expect(callsTo('/auth/refresh')).toHaveLength(0);
+  });
+});

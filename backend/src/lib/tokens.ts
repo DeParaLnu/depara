@@ -5,8 +5,9 @@ import { redis } from '../redis';
 
 interface TokenPayload {
   sub: string;
-  typ: 'access' | 'refresh';
+  typ: 'access' | 'refresh' | 'password-change';
   jti?: string;
+  pwv?: string; // для password-change: відбиток хешу пароля, з яким токен видано
 }
 
 const sessionKey = (jti: string) => `refresh:${jti}`;
@@ -113,5 +114,27 @@ export async function revokeRefreshToken(token: string): Promise<void> {
     if (p.typ === 'refresh' && p.jti) await redis.del(sessionKey(p.jti));
   } catch {
     /* вже недійсний */
+  }
+}
+
+// F1, вхід тимчасовим паролем: замість сесії клієнт отримує короткий токен, яким можна лише змінити пароль.
+// Токен одноразовий: у ньому відбиток поточного хешу, і після зміни пароля (новий хеш) він більше не підходить.
+// Як access чи refresh він не працює (інший typ).
+const PASSWORD_CHANGE_TTL = '10m';
+export const passwordVersion = (passwordHash: string) => createHash('sha256').update(passwordHash).digest('hex').slice(0, 32);
+
+export function signPasswordChangeToken(userId: string, passwordHash: string): string {
+  return jwt.sign({ sub: userId, typ: 'password-change', pwv: passwordVersion(passwordHash) } satisfies TokenPayload, config.jwtSecret, {
+    expiresIn: PASSWORD_CHANGE_TTL,
+  });
+}
+
+export function verifyPasswordChangeToken(token: string): { userId: string; pwv: string } | null {
+  try {
+    const p = jwt.verify(token, config.jwtSecret) as TokenPayload;
+    if (p.typ !== 'password-change' || !p.pwv) return null;
+    return { userId: p.sub, pwv: p.pwv };
+  } catch {
+    return null;
   }
 }

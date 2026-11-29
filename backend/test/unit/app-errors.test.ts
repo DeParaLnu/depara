@@ -95,6 +95,17 @@ describe('ліміти запитів', () => {
     for (let i = 0; i < 5; i++) expect((await app.inject('/health')).statusCode).toBe(200);
   });
 
+  it('вхід паролем має свій, окремий від /auth/refresh ліміт на IP', async () => {
+    const app = make({ rateLimit: { perMinute: 1000, authPerMinute: 1000, passwordPerMinute: 2, nameSpace: ns() } });
+    const post = (url: string) => app.inject({ method: 'POST', url, payload: {} });
+    expect((await post('/auth/password')).statusCode).toBe(400);
+    expect((await post('/auth/password')).statusCode).toBe(400);
+    const limited = await post('/auth/password');
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ error: 'RATE_LIMITED' });
+    expect((await post('/auth/refresh')).statusCode).toBe(400);
+  });
+
   it('вхід і звичайні запити мають окремі лічильники', async () => {
     const app = make({ rateLimit: { perMinute: 1000, authPerMinute: 2, nameSpace: ns() } });
     for (let i = 0; i < 3; i++) await app.inject({ method: 'POST', url: '/auth/refresh', payload: {} });
