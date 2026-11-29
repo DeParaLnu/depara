@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Звіти покриття (npm run test:coverage): лише локально і в артефактах CI
+coverage/
 .env
 .env.*
 !.env.example

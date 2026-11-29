@@ -43,7 +43,15 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      # Юніт-тести з покриттям: звіт іде в артефакт, підсумкову таблицю пише job coverage-summary
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-mobile
+          path: mobile/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # E2E backend: справжній Postgres, запущений API, HTTP-запити ззовні
   backend-e2e:
@@ -101,7 +109,36 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npm run seed -- --shift-to-current-week
-      - run: npm run test:e2e
+      # Ті самі unit і E2E, але з покриттям: API для E2E піднімається в процесі тестів (test/coverage-server.ts),
+      # тож у звіт потрапляє код маршрутів. Окремо test:e2e не запускаємо, щоб не ганяти той самий набір двічі.
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-backend
+          path: backend/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Таблиця покриття backend і mobile на сторінці запуску (Summary). Пороги, що валять збірку, поки не ввімкнені.
+  coverage-summary:
+    needs: [backend-e2e, mobile-typecheck-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: coverage
+        continue-on-error: true
+      - run: >-
+          node .github/scripts/coverage-summary.mjs
+          "Backend=coverage/coverage-backend/coverage-summary.json"
+          "Mobile=coverage/coverage-mobile/coverage-summary.json"
+          >> "$GITHUB_STEP_SUMMARY"
 
   # Мобільні E2E на PR: стартують лише після зеленого backend-e2e, бо застосунок ходить у той самий API.
   # Вимкнені, доки змінна репозиторію MOBILE_E2E_ON_PR не дорівнює 'true' (ставимо, коли сценарії
