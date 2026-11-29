@@ -10,8 +10,8 @@ import { errorText } from '../../theme';
 import { useSession } from './session';
 import { getOrCreateDeviceId } from './storage';
 
-// F1: вхід через Microsoft (корпоративна пошта ЛНУ)
-export function LoginScreen() {
+// F1: вхід через Microsoft (корпоративна пошта ЛНУ); під ним запасний вхід паролем
+export function LoginScreen({ onPassword }: { onPassword: () => void }) {
   const styles = useStyles();
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -43,7 +43,7 @@ export function LoginScreen() {
         <Text style={styles.title} accessibilityRole="header">
           Вхід
         </Text>
-        <Text style={styles.subtitle}>Використайте студентську пошту ЛНУ.{'\n'}Паролі не потрібні</Text>
+        <Text style={styles.subtitle}>Використайте студентську пошту ЛНУ</Text>
 
         {error && <Text style={styles.error}>{error}</Text>}
 
@@ -65,6 +65,17 @@ export function LoginScreen() {
               <Text style={styles.buttonText}>Увійдіть через корпоративну пошту ЛНУ (@lnu.edu.ua)</Text>
             </>
           )}
+        </Pressable>
+        <Pressable
+          testID="login-password-button"
+          accessibilityRole="button"
+          accessibilityLabel="Увійти з паролем"
+          onPress={onPassword}
+          disabled={loading}
+          style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
+        >
+          <Ionicons name="key-outline" size={18} color={colors.primary} />
+          <Text style={styles.secondaryButtonText}>Увійти з паролем</Text>
         </Pressable>
         {config.e2e ? (
           // Лише в E2E-збірці: вхід тестовим старостою для сценаріїв F6 (e2e/specs/f6-substitutions.e2e.ts)
@@ -139,6 +150,19 @@ const useStyles = makeStyles((colors) =>
     justifyContent: 'center',
   },
   buttonText: { flex: 1, fontSize: 14, lineHeight: 18, fontWeight: '700', color: colors.surface },
+  secondaryButton: {
+    minHeight: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  secondaryButtonPressed: { backgroundColor: colors.surfaceSelected },
+  secondaryButtonText: { fontSize: 15, fontWeight: '700', color: colors.primary },
   info: {
     flexDirection: 'row',
     alignItems: 'flex-start',

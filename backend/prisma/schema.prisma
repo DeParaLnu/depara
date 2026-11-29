@@ -73,6 +73,11 @@ model User {
   subgroup        Int      @default(0) // 0 = бачити всі підгрупи
   reminderMinutes Int      @default(0) @map("reminder_minutes") // 0, 10, 15
   notifySubstitutions Boolean @default(true) @map("notify_substitutions") // пуш про заміни й скасування (F8)
+  // F1, запасний вхід паролем (поки немає SSO). Хеш argon2id; NULL = вхід паролем для цього користувача вимкнений.
+  // Пароль задає адмін (тимчасовий), і при першому вході користувач мусить його змінити.
+  passwordHash       String?   @map("password_hash")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  passwordChangedAt  DateTime? @map("password_changed_at")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

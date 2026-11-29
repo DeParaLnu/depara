@@ -6,6 +6,7 @@ import { MOCK_BUILDINGS, MOCK_CLASSROOMS, MOCK_GROUPS, MOCK_LESSONS, MOCK_ME, MO
 // шляхи (логування, коди помилок), що й з реальним сервером. Стан живе в памʼяті до перезапуску.
 
 const LATENCY_MS = 250;
+export const MOCK_TEMPORARY_PASSWORD = 'mock-temporary';
 
 const INITIAL_STATE = { groupId: null as string | null, subgroup: 0, reminderMinutes: MOCK_ME.reminderMinutes, notifySubstitutions: true };
 let state = INITIAL_STATE;
@@ -74,12 +75,38 @@ export async function mockFetch(path: string, init: RequestInit = {}): Promise<R
   const authorization = (init.headers as Record<string, string> | undefined)?.Authorization;
   const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : {};
 
-  if (method === 'POST' && route === '/auth/microsoft') {
+  // Новий вхід: стан попереднього користувача мока скидається
+  const signIn = () => {
     state = INITIAL_STATE;
     createdSubs.clear();
     removedSubs.clear();
     const session: Session = { accessToken: 'mock-access', refreshToken: 'mock-refresh', needsOnboarding: true };
     return reply(200, session);
+  };
+
+  if (method === 'POST' && route === '/auth/microsoft') return signIn();
+
+  // F1, вхід паролем: mock-temporary веде на обовʼязкову зміну, wrong-password і locked-account показують помилки,
+  // будь-який інший пароль від 10 символів входить. Пошта має бути з домену ЛНУ, як на сервері
+  if (method === 'POST' && route === '/auth/password') {
+    const { email, password, deviceId } = body as { email?: string; password?: string; deviceId?: string };
+    if (!email || !password) return reply(400, { error: 'CREDENTIALS_REQUIRED' });
+    if (!deviceId) return reply(400, { error: 'DEVICE_ID_REQUIRED' });
+    if (password === 'locked-account') return reply(423, { error: 'ACCOUNT_LOCKED', retryAfterSeconds: 840 });
+    if (!email.trim().toLowerCase().endsWith('@lnu.edu.ua') || password === 'wrong-password' || password.length < 10) {
+      return reply(401, { error: 'INVALID_CREDENTIALS' });
+    }
+    if (password === MOCK_TEMPORARY_PASSWORD) return reply(200, { passwordChangeRequired: true, changeToken: 'mock-change' });
+    return signIn();
+  }
+
+  if (method === 'POST' && route === '/auth/password/change') {
+    const { changeToken, newPassword } = body as { changeToken?: string; newPassword?: string };
+    if (changeToken !== 'mock-change') return reply(401, { error: 'INVALID_CHANGE_TOKEN' });
+    if (!newPassword) return reply(400, { error: 'PASSWORD_REQUIRED' });
+    if (newPassword.length < 10) return reply(400, { error: 'PASSWORD_TOO_SHORT' });
+    if (newPassword === MOCK_TEMPORARY_PASSWORD) return reply(400, { error: 'PASSWORD_UNCHANGED' });
+    return signIn();
   }
 
   if (method === 'POST' && route === '/auth/refresh') {

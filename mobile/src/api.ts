@@ -88,10 +88,16 @@ export class ApiError extends Error {
     public status = 0,
     /** Заголовок X-Request-ID відповіді: за ним запис знаходиться в логах бекенда. */
     public requestId?: string,
+    /** Через скільки секунд можна повторити (429 RATE_LIMITED, 423 ACCOUNT_LOCKED). */
+    public retryAfterSeconds?: number,
   ) {
     super(code);
   }
 }
+
+// F1, запасний вхід паролем: або одразу сесія, або (тимчасовий пароль від адміна) токен обовʼязкової зміни пароля
+export type PasswordChangeRequired = { passwordChangeRequired: true; changeToken: string };
+export type PasswordLoginResult = Session | PasswordChangeRequired;
 
 export type SessionBridge = {
   getSession: () => Session | null;
@@ -198,7 +204,8 @@ async function send(path: string, init: RequestInit = {}, token?: string, isRetr
       if (refreshed.kind === 'transient') throw refreshed.error;
     }
     log.warn('api', `${method} ${route} → ${res.status} ${code}`, { ms, requestId });
-    throw new ApiError(code, res.status, requestId);
+    const retryAfter = typeof body.retryAfterSeconds === 'number' ? body.retryAfterSeconds : undefined;
+    throw new ApiError(code, res.status, requestId, retryAfter);
   }
   if (__DEV__) log.info('api', `${method} ${route} → ${res.status}`, { ms, requestId });
   return { body, status: res.status, headers: res.headers };
@@ -226,6 +233,10 @@ async function fetchWeek(token: string, date?: string, cached?: WeekSchedule): P
 export const api = {
   loginWithMicrosoft: (idToken: string, deviceId: string) =>
     request<Session>('/auth/microsoft', { method: 'POST', body: JSON.stringify({ idToken, deviceId }) }),
+  loginWithPassword: (email: string, password: string, deviceId: string) =>
+    request<PasswordLoginResult>('/auth/password', { method: 'POST', body: JSON.stringify({ email, password, deviceId }) }),
+  changeTemporaryPassword: (changeToken: string, newPassword: string, deviceId: string) =>
+    request<Session>('/auth/password/change', { method: 'POST', body: JSON.stringify({ changeToken, newPassword, deviceId }) }),
   refresh: (refreshToken: string, deviceId: string) =>
     request<{ accessToken: string; refreshToken: string }>('/auth/refresh', {
       method: 'POST',

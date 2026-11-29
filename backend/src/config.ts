@@ -32,6 +32,16 @@ export const config = {
   rateLimitPerMinute: positiveInt(process.env.RATE_LIMIT_PER_MINUTE, 600),
   rateLimitAuthPerMinute: positiveInt(process.env.RATE_LIMIT_AUTH_PER_MINUTE, 300),
   rateLimitImportPerMinute: positiveInt(process.env.RATE_LIMIT_IMPORT_PER_MINUTE, 30),
+  // F1, вхід паролем (POST /auth/password і /auth/password/change): окремий ліміт на IP, нижчий за загальний ліміт входу,
+  // і ліміт на акаунт (будь-які спроби за хвилину, з будь-яких IP). PASSWORD_LOGIN=false вимикає вхід паролем повністю
+  // (коли запрацює SSO).
+  passwordLoginEnabled: process.env.PASSWORD_LOGIN !== 'false',
+  rateLimitPasswordPerMinute: positiveInt(process.env.RATE_LIMIT_PASSWORD_PER_MINUTE, 30),
+  rateLimitPasswordAccountPerMinute: positiveInt(process.env.RATE_LIMIT_PASSWORD_ACCOUNT_PER_MINUTE, 10),
+  // Блокування: стільки невдалих спроб поспіль за вікно блокують акаунт на PASSWORD_LOCK_SECONDS
+  passwordMaxFailures: positiveInt(process.env.PASSWORD_MAX_FAILURES, 5),
+  passwordFailureWindowSeconds: positiveInt(process.env.PASSWORD_FAILURE_WINDOW_SECONDS, 15 * 60),
+  passwordLockSeconds: positiveInt(process.env.PASSWORD_LOCK_SECONDS, 15 * 60),
   // Створення замін (кожна це пуш групі), на користувача. Людина заповнює форму заміни десятки секунд,
   // тож 10 на хвилину не заважає старості, але зупиняє спам пушами.
   rateLimitSubstitutionsPerMinute: positiveInt(process.env.RATE_LIMIT_SUBSTITUTIONS_PER_MINUTE, 10),
