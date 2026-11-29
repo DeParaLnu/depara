@@ -17,6 +17,7 @@
     "user:password": "tsx --env-file-if-exists=../.env src/cli/set-password.ts",
     "start:test": "tsx src/server.ts",
     "test:e2e": "start-server-and-test start:test http://localhost:3000/health \"vitest run\"",
+    "test:coverage": "vitest run --coverage --config vitest.coverage.config.ts",
     "loadtest": "node scripts/loadtest.mjs",
     "bench:import": "node scripts/import-bench.mjs"
   },
@@ -33,6 +34,7 @@
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^5.0.5",
     "eslint": "^9.0.0",
     "prisma": "^6.0.0",
     "start-server-and-test": "^2.0.0",

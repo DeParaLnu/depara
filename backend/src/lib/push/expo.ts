@@ -7,11 +7,32 @@ export const EXPO_CHUNK = 100; // максимум повідомлень в о�
 const TOKEN_RE = /^Expo(?:nent)?PushToken\[[^[\]\s]{8,200}\]$/;
 export const isExpoPushToken = (v: unknown): v is string => typeof v === 'string' && TOKEN_RE.test(v);
 
-export interface PushMessage {
+/** Звичайний пуш: показується на екрані зі звуком. */
+export interface VisiblePushMessage {
   to: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
+}
+
+/**
+ * Тихий data-пуш без title і body: користувач його не бачить, застосунок обробляє його сам (зокрема у фоні).
+ * Expo робить із такого повідомлення data message FCM на Android і background notification APNs на iOS
+ * (`contentAvailable`, у застосунку потрібен UIBackgroundModes `remote-notification`). Пріоритет normal: Apple вимагає
+ * для фонових пушів пріоритет 5 (Expo `normal`), а на Android normal лише відкладає доставку, поки телефон спить.
+ */
+export interface SilentPushMessage {
+  to: string;
+  silent: true;
+  data: Record<string, unknown>;
+}
+
+export type PushMessage = VisiblePushMessage | SilentPushMessage;
+
+// Тіло повідомлення для Expo Push API
+export function toExpoMessage(m: PushMessage): Record<string, unknown> {
+  if ('silent' in m) return { to: m.to, data: m.data, contentAvailable: true, priority: 'normal' };
+  return { ...m, sound: 'default', priority: 'high' };
 }
 
 export interface SendResult {
@@ -46,7 +67,7 @@ export async function sendExpoPush(messages: PushMessage[], opts: ExpoOptions): 
           'content-type': 'application/json',
           ...(opts.accessToken ? { authorization: `Bearer ${opts.accessToken}` } : {}),
         },
-        body: JSON.stringify(chunk.map((m) => ({ ...m, sound: 'default', priority: 'high' }))),
+        body: JSON.stringify(chunk.map(toExpoMessage)),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
       });
     } catch (err) {

@@ -1,7 +1,7 @@
 {
   "name": "depara-mobile",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "^2.2.0",
@@ -17,6 +17,7 @@
     "expo-secure-store": "~58.0.2",
     "expo-status-bar": "~58.0.4",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.14",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/react": "~19.3.0",
+    "@vitest/coverage-v8": "^5.1.0",
     "@wdio/appium-service": "^10.0.2",
     "@wdio/cli": "^10.0.2",
     "@wdio/globals": "^10.0.2",
@@ -44,7 +46,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
     "e2e": "wdio run e2e/wdio.conf.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "private": true
 }

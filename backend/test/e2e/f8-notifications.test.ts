@@ -5,7 +5,15 @@ import { adminToken, API, emptyGroup, loginToken, send, setupStudent, uniqueSlot
 // Підставний Expo Push: сервер E2E запущено з EXPO_PUSH_URL на нього (див. ci.yml). Токени з «GONE» відповідають
 // DeviceNotRegistered, перший запит з «FLAKY» отримує 503 (тимчасовий збій, має бути повтор).
 const PUSH_URL = new URL(process.env.EXPO_PUSH_URL ?? 'http://localhost:4010/push');
-type Pushed = { to: string; title: string; body: string; data: { lessonId: string; type: string } };
+type Pushed = {
+  to: string;
+  title?: string;
+  body?: string;
+  sound?: string;
+  priority?: string;
+  contentAvailable?: boolean;
+  data: { lessonId: string; type: string; substitutionId?: string };
+};
 const received: Pushed[] = [];
 let flakyFailed = false;
 let stub: Server;
@@ -42,7 +50,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function pushesFor(lessonId: string, expected: string[], timeoutMs = 10_000): Promise<Pushed[]> {
   const started = Date.now();
   // лише токени цього запуску: локально в групі лишаються користувачі з попередніх запусків
-  const mine = () => received.filter((m) => m.data?.lessonId === lessonId && m.to.endsWith(`-${run}]`));
+  const mine = () => received.filter((m) => m.data?.lessonId === lessonId && m.data.type === 'substitution' && m.to.endsWith(`-${run}]`));
   while (Date.now() - started < timeoutMs && !expected.every((t) => mine().some((m) => m.to === t))) await sleep(200);
   await sleep(1500);
   return mine();
@@ -137,5 +145,68 @@ describe('F8: пуш про заміну', () => {
     expect((await send('POST', '/substitutions', head, { lessonId: lesson2.id, kind: 'CANCELLED' })).status).toBe(201);
     const pushes2 = await pushesFor(lesson2.id, [token('FLAKY')]);
     expect(pushes2.map((p) => p.to)).not.toContain(token('GONE'));
+  });
+});
+
+// Тихі пуші про скасування заміни, що дійшли до Expo
+async function cancelledFor(substitutionId: string, expected: string[], timeoutMs = 10_000): Promise<Pushed[]> {
+  const started = Date.now();
+  const mine = () =>
+    received.filter((m) => m.data?.type === 'substitution-cancelled' && m.data.substitutionId === substitutionId && m.to.endsWith(`-${run}]`));
+  while (Date.now() - started < timeoutMs && !expected.every((t) => mine().some((m) => m.to === t))) await sleep(200);
+  await sleep(1500);
+  return mine();
+}
+
+describe('F8: скасування заміни прибирає пуш', () => {
+  it('пуш уже пішов: DELETE ставить тихий data-пуш тим самим пристроям', async () => {
+    const admin = await adminToken();
+    const head = await headman(admin, 'cancel-head');
+    const a = await setupStudent(`f8.cancel.a.${run}@lnu.edu.ua`);
+    const b = await setupStudent(`f8.cancel.b.${run}@lnu.edu.ua`);
+    expect((await register(head, token('cancel-head'))).status).toBe(204);
+    expect((await register(a, token('cancel-a'))).status).toBe(204);
+    expect((await register(b, token('cancel-b'))).status).toBe(204);
+
+    const slot = await importLessonFor(admin, `E2E скасування ${run}`, 0);
+    const lesson = (await weekLessons(head, slot.date)).find((l) => l.date === slot.date && l.pairNumber === slot.pair)!;
+    const created = await send('POST', '/substitutions', head, { lessonId: lesson.id, kind: 'CANCELLED' });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    // у групі є й студенти з попередніх тестів цього запуску: вони теж отримують пуш
+    const visible = (await pushesFor(lesson.id, [token('cancel-a'), token('cancel-b')])).map((p) => p.to);
+    expect(visible).toEqual(expect.arrayContaining([token('cancel-a'), token('cancel-b')]));
+    expect(visible).not.toContain(token('cancel-head'));
+
+    expect((await send('DELETE', `/substitutions/${id}`, head)).status).toBe(204);
+    const silent = await cancelledFor(id, visible);
+    // рівно тим, кому пішов звичайний пуш (автор його не отримував), і по одному разу
+    expect(silent.map((p) => p.to).sort()).toEqual([...visible].sort());
+    for (const p of silent) {
+      expect(p.title).toBeUndefined();
+      expect(p.body).toBeUndefined();
+      expect(p.sound).toBeUndefined();
+      expect(p.contentAvailable).toBe(true);
+      expect(p.priority).toBe('normal');
+      expect(p.data).toEqual({ type: 'substitution-cancelled', substitutionId: id, lessonId: lesson.id, date: slot.date });
+    }
+  });
+
+  it('скасування одразу після створення: або пуш не пішов зовсім, або за ним іде тихий', async () => {
+    const admin = await adminToken();
+    const head = await headman(admin, 'fast-head');
+    const s1 = await setupStudent(`f8.fast.${run}@lnu.edu.ua`);
+    expect((await register(s1, token('fast'))).status).toBe(204);
+
+    const slot = await importLessonFor(admin, `E2E швидке скасування ${run}`, 0);
+    const lesson = (await weekLessons(head, slot.date)).find((l) => l.date === slot.date && l.pairNumber === slot.pair)!;
+    const created = await send('POST', '/substitutions', head, { lessonId: lesson.id, kind: 'CANCELLED' });
+    const { id } = (await created.json()) as { id: string };
+    expect((await send('DELETE', `/substitutions/${id}`, head)).status).toBe(204);
+
+    // Зазвичай задача ще в черзі й прибирається. Якщо воркер встиг її взяти, видимий пуш мусить мати тихий слід
+    const visible = await pushesFor(lesson.id, [], 3000);
+    const silent = await cancelledFor(id, visible.map((p) => p.to), 5000);
+    expect(silent.map((p) => p.to).sort()).toEqual(visible.map((p) => p.to).sort());
   });
 });

@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { log } from '../../lib/logger';
+import { parseCancelledPush } from '../push/cancel';
 import type { PlannedReminder } from './plan';
 
 // F8: обгортка над expo-notifications для локальних нагадувань. У вебі планування сповіщень немає: усе no-op.
@@ -11,15 +12,14 @@ const PREFIX = 'lesson-';
 const warn = (message: string, error: unknown) =>
   log.warn('reminders', message, { reason: error instanceof Error ? error.message : String(error) });
 
-// Нагадування, що спрацювало, коли застосунок відкритий, теж показуємо банером
+// Нагадування, що спрацювало, коли застосунок відкритий, теж показуємо банером. Тихий пуш про скасування заміни (F8)
+// не показуємо: на Android у відкритому застосунку він інакше став би порожнім сповіщенням
 if (notificationsSupported) {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const show = !parseCancelledPush(notification.request.content.data);
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+    },
   });
 }
 
