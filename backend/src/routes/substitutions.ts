@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { config } from '../config';
 import { prisma } from '../db';
 import { audit } from '../lib/audit';
-import { enqueueSubstitutionPush } from '../lib/push/queue';
+import { cancelSubstitutionPush, enqueueSubstitutionPush } from '../lib/push/queue';
 import { isIsoDate, isUuid } from '../lib/validation';
 import { substitutionRateLimit } from '../plugins/rateLimit';
 import { requireRole } from '../plugins/roles';
@@ -130,6 +130,14 @@ export async function substitutionRoutes(app: FastifyInstance, opts: { substitut
 
     await prisma.substitution.delete({ where: { id } });
     audit(req, 'substitution.delete', { target: id, lessonId: sub.lessonId, groupId: sub.lesson.groupId, kind: sub.kind });
+    // F8: пуш, що ще не пішов, прибираємо з черги; тим, кому вже пішов, тихий пуш прибере сповіщення з телефона.
+    // Збій Redis не скасовує видалення: заміни вже немає в розкладі, лишиться хіба застаріле сповіщення
+    if (config.pushEnabled) {
+      const ref = { substitutionId: id, lessonId: sub.lessonId, date: sub.lesson.date.toISOString().slice(0, 10) };
+      await cancelSubstitutionPush(ref).catch((err) =>
+        req.log.warn({ err, substitutionId: id }, 'пуш про скасування заміни не поставлено в чергу'),
+      );
+    }
     return reply.code(204).send();
   });
 }
