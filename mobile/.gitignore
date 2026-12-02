@@ -40,3 +40,6 @@ yarn-error.*
 /ios
 /android
 e2e/artifacts/
+
+# Firebase client config for Android push: comes from the Firebase console, not from git
+/google-services.json
