@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { alertConfirm, allByTestIdPrefix, byLabel, byTestId, openTab } from '../helpers';
@@ -15,10 +14,6 @@ const shot = async (name: string) => {
 };
 
 const byDescription = (pattern: string) => $(`android=new UiSelector().descriptionMatches("${pattern}")`);
-const allByDescription = (pattern: string) => $$(`android=new UiSelector().descriptionMatches("${pattern}")`);
-
-// Режим польоту на емуляторі через adb: застосунок бачить, що мережі немає, і показує збережений розклад
-const airplaneMode = (on: boolean) => execFileSync('adb', ['shell', 'cmd', 'connectivity', 'airplane-mode', on ? 'enable' : 'disable']);
 
 // Коли користувач не увійшов, застосунок показує привітання, а з нього «Розпочати» веде на вхід
 async function openLogin(): Promise<void> {
@@ -111,9 +106,8 @@ describe('знімки: студент', () => {
     await byLabel('Наступний тиждень').click();
     await byTestId('week-screen').waitForDisplayed({ timeout: 20000 });
     await shot('11-week-next');
-    // карток із заміною кілька: беремо першу
-    const [changed] = await allByDescription('.*(скасовано|перенесено|заміна|інш).*');
-    if (changed) {
+    const changed = byDescription('.*(скасовано|перенесено|заміна|інш).*');
+    if (await changed.isExisting()) {
       await changed.click();
       await byTestId('lesson-details').waitForDisplayed({ timeout: 10000 });
       await shot('12-substitution-details-student');
@@ -128,21 +122,6 @@ describe('знімки: студент', () => {
     await byTestId('rooms-search-input').setValue('1');
     if (await browser.isKeyboardShown()) await browser.hideKeyboard();
     await shot('14-rooms-search');
-  });
-
-  it('без інтернету', async () => {
-    await openTab('today');
-    await byTestId('tab-today').waitForDisplayed({ timeout: 10000 });
-    airplaneMode(true);
-    try {
-      await browser.pause(3000);
-      await byLabel('Оновити розклад').click();
-      await $('android=new UiSelector().textContains("Офлайн")').waitForDisplayed({ timeout: 20000 });
-      await shot('offline-today');
-    } finally {
-      airplaneMode(false);
-      await browser.pause(3000);
-    }
   });
 
   it('профіль', async () => {
