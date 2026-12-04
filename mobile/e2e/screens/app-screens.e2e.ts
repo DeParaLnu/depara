@@ -117,7 +117,9 @@ describe('знімки: студент', () => {
       await changed.click();
       await byTestId('lesson-details').waitForDisplayed({ timeout: 10000 });
       await shot('12-substitution-details-student');
-      await byTestId('lesson-details-backdrop').click();
+      // високий аркуш перекриває центр підкладки, тож клік по ній не закриває аркуш
+      await browser.back();
+      await byTestId('lesson-details').waitForDisplayed({ reverse: true, timeout: 10000 });
     }
   });
 
