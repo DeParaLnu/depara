@@ -101,6 +101,10 @@ routes/           ендпоінти за фічами (auth, profile, schedule,
 - Імпорт розкладу: `POST /admin/schedule/import` (ADMIN). JSON у форматі `prisma/seed/schedule.seed.json` (довідники необов'язкові)
   або CSV (`Content-Type: text/csv`, колонки `group,date,pair,subject[,type,teacher,audience,subgroup,room,faculty]`).
   Імпорт атомарний: при помилці в базу не потрапляє нічого. Повторний імпорт оновлює пари, а не дублює.
+- Той самий імпорт з консолі сервера, без токена: `src/cli/import-schedule.ts [файл] [--until YYYY-MM-DD [--from …] [--template …]] [--dry-run]`.
+  З `--until` розклад одного тижня повторюється щотижня до цієї дати (на сервері:
+  `docker compose -f docker-compose.prod.yml -p depara exec api node_modules/.bin/tsx src/cli/import-schedule.ts --until 2026-12-26`
+  з каталогу `/opt/depara/deploy`; локально `npm run schedule:import -- …`). Без файлу береться `prisma/seed/schedule.seed.json`.
 
 ## Помилки API і ліміти запитів
 
